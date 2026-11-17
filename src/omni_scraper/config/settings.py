@@ -20,23 +20,27 @@ class Config:
         config_path = self.base_dir / "config" / "default.yaml"
         with open(config_path, "r", encoding="utf-8") as f:
             self.config = yaml.safe_load(f) or {}
-        # Sensible defaults
+
+        self.config.setdefault("intelx", {})
         self.config.setdefault("hibp", {})
+        self.config.setdefault("shodan", {})
         self.config.setdefault("tor", {})
         self.config.setdefault("crawler", {})
         self.config.setdefault("logging", {})
         self.config.setdefault("output", {})
 
-        # Env overrides
+        # Environment variable overrides
+        self.config["intelx"]["api_key"] = os.getenv(
+            "INTELX_API_KEY", self.config["intelx"].get("api_key", "")
+        )
         self.config["hibp"]["api_key"] = os.getenv(
-            "HIBP_API_KEY", self.config["hibp"].get("api_key")
+            "HIBP_API_KEY", self.config["hibp"].get("api_key", "")
         )
         self.config["tor"]["password"] = os.getenv(
-            "TOR_PASSWORD", self.config["tor"].get("password")
+            "TOR_PASSWORD", self.config["tor"].get("password", "")
         )
-        self.config["shodan"] = self.config.get("shodan", {})
         self.config["shodan"]["api_key"] = os.getenv(
-            "SHODAN_API_KEY", self.config["shodan"].get("api_key")
+            "SHODAN_API_KEY", self.config["shodan"].get("api_key", "")
         )
 
     def get(self, key, default=None):

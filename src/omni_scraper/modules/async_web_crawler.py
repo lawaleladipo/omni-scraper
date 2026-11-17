@@ -1,94 +1,190 @@
 import asyncio
+from typing import Optional
 
 import aiohttp
 from aiohttp_socks import ProxyConnector
 from bs4 import BeautifulSoup
 
 from ..config.settings import config
-from ..utils.helpers import extract_emails, is_onion, normalize_url
+from ..core.tor_manager import TorManager
+from ..utils.helpers import (
+    extract_emails,
+    extract_leaks,
+    normalize_url,
+    same_origin_or_onion,
+    sha256_text,
+)
 from ..utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
+ALLOWED_CONTENT_TYPES = (
+    "text/html",
+    "text/plain",
+    "application/xhtml+xml",
+    "application/json",
+    "application/xml",
+    "text/xml",
+)
+
 
 class AsyncWebCrawler:
     def __init__(
-        self, seeds=None, concurrency=None, max_depth=None, max_pages=None, use_tor=True
+        self,
+        seeds=None,
+        concurrency=None,
+        max_depth=None,
+        max_pages=None,
+        use_tor: bool = True,
+        redact_pii: Optional[bool] = None,
+        max_response_bytes: Optional[int] = None,
     ):
         self.cfg = config.get("crawler") or {}
-        self.max_depth = int(max_depth or self.cfg.get("max_depth", 3))
-        self.max_pages = int(max_pages or self.cfg.get("max_pages", 100))
+        self.max_depth = int(max_depth if max_depth is not None else self.cfg.get("max_depth", 3))
+        self.max_pages = int(max_pages if max_pages is not None else self.cfg.get("max_pages", 100))
         self.timeout = int(self.cfg.get("request_timeout", 30))
-        self.delay = float(self.cfg.get("request_delay", 2))
-        self.user_agent = self.cfg.get("user_agent", "OmniScraper-WebCrawler/async")
-        self.seeds = seeds or self.cfg.get("seeds", [])
+        self.delay = float(self.cfg.get("request_delay", 2.0))
+        self.max_response_bytes = int(
+            max_response_bytes
+            if max_response_bytes is not None
+            else self.cfg.get("max_response_bytes", 5 * 1024 * 1024)
+        )
+        self.redact_pii = (
+            bool(redact_pii)
+            if redact_pii is not None
+            else bool(self.cfg.get("redact_pii", False))
+        )
+        self.user_agent = self.cfg.get("user_agent", "OmniScraper-WebCrawler/0.4")
+        self.seeds = list(seeds or self.cfg.get("seeds") or [])
         self.visited = set()
+        self.seen_content_hashes = set()
         self.results = []
         self.concurrency = int(concurrency or self.cfg.get("concurrency", 4))
         self._stop_flag = asyncio.Event()
         self.use_tor = use_tor
-        self.proxy_url = f"socks5h://127.0.0.1:{config.get('tor.socks_port', 9050)}"
+        self.tor_manager = TorManager() if use_tor else None
+        self.proxy_url = (
+            self.tor_manager.get_socks_url()
+            if self.tor_manager
+            else f"socks5h://127.0.0.1:{config.get('tor.socks_port', 9050)}"
+        )
 
-    async def _fetch(self, session, url):
+    async def _read_bounded_text(self, resp: aiohttp.ClientResponse) -> Optional[str]:
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        if content_type and not any(ct in content_type for ct in ALLOWED_CONTENT_TYPES):
+            logger.info(f"Skipping unsupported Content-Type '{content_type}' on {resp.url}")
+            return None
+
+        chunks = bytearray()
+        async for chunk in resp.content.iter_chunked(65536):
+            chunks.extend(chunk)
+            if len(chunks) >= self.max_response_bytes:
+                logger.warning(
+                    f"Truncated {resp.url} at max_response_bytes={self.max_response_bytes}"
+                )
+                break
+        encoding = resp.charset or "utf-8"
+        return bytes(chunks).decode(encoding, errors="ignore")
+
+    async def _fetch(self, session: aiohttp.ClientSession, url: str) -> Optional[str]:
         headers = {"User-Agent": self.user_agent}
         try:
             async with session.get(url, headers=headers, timeout=self.timeout) as resp:
-                if resp.status != 200:
-                    logger.warning(f"{url} -> {resp.status}")
+                if resp.status == 429 and self.tor_manager:
+                    logger.warning(f"HTTP 429 on {url}; requesting Tor circuit rotation")
+                    try:
+                        await self.tor_manager.renew_identity_async()
+                    except Exception:
+                        pass
                     return None
-                text = await resp.text(errors="ignore")
-                logger.info(f"Fetched {url} (len={len(text)})")
+                if resp.status != 200:
+                    logger.warning(f"{url} -> HTTP {resp.status}")
+                    return None
+                text = await self._read_bounded_text(resp)
+                if text is not None:
+                    logger.info(f"Fetched {url} (chars={len(text)})")
                 return text
         except Exception as e:
             logger.warning(f"Fetch failed {url}: {e}")
             return None
         finally:
-            await asyncio.sleep(self.delay)
+            if self.delay > 0:
+                await asyncio.sleep(self.delay)
 
-    async def _worker(self, session, queue):
-        while (
-            not queue.empty()
-            and len(self.visited) < self.max_pages
-            and not self._stop_flag.is_set()
-        ):
+    async def _worker(self, session: aiohttp.ClientSession, queue: asyncio.Queue):
+        while not self._stop_flag.is_set():
             try:
-                url, depth = await queue.get()
+                seed_root, url, depth = await asyncio.wait_for(queue.get(), timeout=0.5)
+            except asyncio.TimeoutError:
+                if queue.empty():
+                    break
+                continue
             except asyncio.CancelledError:
                 break
-            if url in self.visited:
-                queue.task_done()
-                continue
-            if depth > self.max_depth:
-                queue.task_done()
-                continue
-            self.visited.add(url)
-            html = await self._fetch(session, url)
-            if html:
-                snippet = html.strip()[:2000]
-                emails = extract_emails(html)
-                self.results.append(
-                    {"url": url, "depth": depth, "emails": emails, "snippet": snippet}
-                )
+
+            try:
+                if (
+                    url in self.visited
+                    or depth > self.max_depth
+                    or len(self.visited) >= self.max_pages
+                ):
+                    continue
+
+                self.visited.add(url)
+                html = await self._fetch(session, url)
+                if not html:
+                    continue
+
+                content_hash = sha256_text(html)
+                if content_hash in self.seen_content_hashes:
+                    logger.info(f"Skipping duplicate mirror content at {url}")
+                    continue
+                self.seen_content_hashes.add(content_hash)
+
                 soup = BeautifulSoup(html, "html.parser")
-                for a in soup.find_all("a", href=True):
-                    new = normalize_url(url, a["href"])
-                    if new and is_onion(new) and new not in self.visited:
-                        queue.put_nowait((new, depth + 1))
-            queue.task_done()
+                title = (soup.title.string.strip() if soup.title and soup.title.string else "")
+                visible_text = soup.get_text(separator=" ", strip=True)
+                emails = extract_emails(html, redact=self.redact_pii)
+                leaks = extract_leaks(html, redact=self.redact_pii)
+
+                self.results.append(
+                    {
+                        "url": url,
+                        "title": title,
+                        "depth": depth,
+                        "content_sha256": content_hash,
+                        "emails": emails,
+                        "leak_indicators": leaks,
+                        "snippet": visible_text[:2000],
+                    }
+                )
+
+                if depth < self.max_depth and len(self.visited) < self.max_pages:
+                    for a in soup.find_all("a", href=True):
+                        candidate = normalize_url(url, a["href"])
+                        if (
+                            candidate
+                            and candidate not in self.visited
+                            and same_origin_or_onion(seed_root, candidate, use_tor=self.use_tor)
+                        ):
+                            queue.put_nowait((seed_root, candidate, depth + 1))
+            finally:
+                queue.task_done()
 
     async def run(self, seeds=None):
-        seeds = seeds or self.seeds or []
+        seeds = list(seeds or self.seeds or [])
         if not seeds:
-            logger.error("No seeds")
+            logger.error("No seed URLs provided")
             return []
+        if self.use_tor and self.tor_manager:
+            self.tor_manager.ensure_tor_ready()
+
         connector = ProxyConnector.from_url(self.proxy_url) if self.use_tor else None
         timeout = aiohttp.ClientTimeout(total=self.timeout)
-        async with aiohttp.ClientSession(
-            connector=connector, timeout=timeout
-        ) as session:
-            queue = asyncio.Queue()
+        async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
+            queue: asyncio.Queue = asyncio.Queue()
             for s in seeds:
-                queue.put_nowait((s, 0))
+                queue.put_nowait((s, s, 0))
             workers = [
                 asyncio.create_task(self._worker(session, queue))
                 for _ in range(self.concurrency)
@@ -98,7 +194,8 @@ class AsyncWebCrawler:
             for w in workers:
                 w.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
+
         logger.info(
-            f"Crawl complete: pages={len(self.results)} visited={len(self.visited)}"
+            f"Crawl complete: indexed={len(self.results)} visited={len(self.visited)}"
         )
         return self.results

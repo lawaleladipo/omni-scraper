@@ -2,12 +2,14 @@ intelx:
   api_key: ""
   base_url: "https://free.intelx.io"
   rate_limit_delay: 1.0
-  user_agent: "OmniScraper/0.3"
+  max_retries: 3
+  user_agent: "OmniScraper/0.4"
 
 shodan:
   api_key: ""
 
 tor:
+  host: "127.0.0.1"
   control_port: 9051
   socks_port: 9050
   password: ""
@@ -18,11 +20,12 @@ crawler:
   max_depth: 3
   max_pages: 100
   request_timeout: 30
-  request_delay: 2
-  user_agent: "OmniScraper-WebCrawler/async"
+  request_delay: 2.0
+  max_response_bytes: 5242880
+  redact_pii: false
+  user_agent: "OmniScraper-WebCrawler/0.4"
   concurrency: 4
-  seeds:
-    - "http://dreadytofatroptsdj6io7l3xptbet6onoyno2yv7jicoxknyazubrad.onion/"
+  seeds: []
 
 logging:
   level: "INFO"
