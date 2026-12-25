@@ -3,17 +3,17 @@ name: CI
 on: [push, pull_request]
 
 jobs:
-  test:
+  test-and-eval:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         python-version: ['3.10', '3.11', '3.12']
 
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
       - name: Setup Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -23,8 +23,11 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-asyncio pytest-cov flake8
 
-      - name: Run tests
+      - name: Run unit, integration & Preflight tests
         run: pytest --cov=omni_scraper --cov-report=term-missing
 
+      - name: Run AI, Hybrid RAG Recall@K & Prompt-Injection Evals
+        run: python evals/run_evals.py
+
       - name: Lint
-        run: flake8 src/ tests/
+        run: flake8 src/ tests/ evals/

@@ -1,0 +1,65 @@
+services:
+  omni-scraper:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: omni-scraper
+    restart: unless-stopped
+    # Bind strictly to localhost; put behind TLS reverse proxy in production
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      OMNI_ENV: production
+      OMNI_DATABASE_PATH: /app/data/omni_scraper.db
+      TOR_HOST: tor
+      TOR_SOCKS_PORT: "9050"
+      TOR_CONTROL_PORT: "9051"
+    networks:
+      - omni_net
+    volumes:
+      - omni_data:/app/data
+      - ./config:/app/config:ro
+    # Production container hardening (Docker 5/5)
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "1.0"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Optional isolated Tor SOCKS5h sidecar (`docker compose --profile tor up -d`)
+  tor:
+    image: dperson/torproxy:latest
+    profiles: ["tor"]
+    restart: unless-stopped
+    networks:
+      - omni_net
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    cpus: "0.5"
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  omni_net:
+    driver: bridge
+
+volumes:
+  omni_data:

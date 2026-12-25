@@ -6,6 +6,7 @@ from aiohttp_socks import ProxyConnector
 from bs4 import BeautifulSoup
 
 from ..config.settings import config
+from ..core.security import validate_public_url
 from ..core.tor_manager import TorManager
 from ..utils.helpers import (
     extract_emails,
@@ -15,6 +16,7 @@ from ..utils.helpers import (
     sha256_text,
 )
 from ..utils.logger import setup_logger
+from .pii_secret_scanner import scan_text_for_exposure
 
 logger = setup_logger(__name__)
 
@@ -38,6 +40,8 @@ class AsyncWebCrawler:
         use_tor: bool = True,
         redact_pii: Optional[bool] = None,
         max_response_bytes: Optional[int] = None,
+        storage=None,
+        org_id: str = "org_public",
     ):
         self.cfg = config.get("crawler") or {}
         self.max_depth = int(max_depth if max_depth is not None else self.cfg.get("max_depth", 3))
@@ -54,7 +58,7 @@ class AsyncWebCrawler:
             if redact_pii is not None
             else bool(self.cfg.get("redact_pii", False))
         )
-        self.user_agent = self.cfg.get("user_agent", "OmniScraper-WebCrawler/0.4")
+        self.user_agent = self.cfg.get("user_agent", "OmniScraper-WebCrawler/1.0")
         self.seeds = list(seeds or self.cfg.get("seeds") or [])
         self.visited = set()
         self.seen_content_hashes = set()
@@ -62,6 +66,8 @@ class AsyncWebCrawler:
         self.concurrency = int(concurrency or self.cfg.get("concurrency", 4))
         self._stop_flag = asyncio.Event()
         self.use_tor = use_tor
+        self.storage = storage
+        self.org_id = org_id
         self.tor_manager = TorManager() if use_tor else None
         self.proxy_url = (
             self.tor_manager.get_socks_url()
@@ -89,6 +95,7 @@ class AsyncWebCrawler:
     async def _fetch(self, session: aiohttp.ClientSession, url: str) -> Optional[str]:
         headers = {"User-Agent": self.user_agent}
         try:
+            validate_public_url(url, allow_onion=self.use_tor, resolve_dns=False)
             async with session.get(url, headers=headers, timeout=self.timeout) as resp:
                 if resp.status == 429 and self.tor_manager:
                     logger.warning(f"HTTP 429 on {url}; requesting Tor circuit rotation")
@@ -110,6 +117,34 @@ class AsyncWebCrawler:
         finally:
             if self.delay > 0:
                 await asyncio.sleep(self.delay)
+
+    def _index_discovered_leaks(self, url: str, content_hash: str, html: str, snippet: str) -> None:
+        if not self.storage:
+            return
+        raw_emails = extract_emails(html, redact=False)
+        for email in raw_emails[:50]:
+            domain_hint = email.split("@", 1)[1].lower() if "@" in email else ""
+            self.storage.index_crawled_leak(
+                org_id=self.org_id,
+                url=url,
+                content_sha256=content_hash,
+                indicator_type="email",
+                indicator_value=email.lower(),
+                domain_hint=domain_hint,
+                snippet=snippet[:300],
+            )
+        masked_leaks = extract_leaks(html, redact=True)
+        for kind, vals in masked_leaks.items():
+            for val in vals[:20]:
+                self.storage.index_crawled_leak(
+                    org_id=self.org_id,
+                    url=url,
+                    content_sha256=content_hash,
+                    indicator_type=kind,
+                    indicator_value=val,
+                    domain_hint="",
+                    snippet=snippet[:300],
+                )
 
     async def _worker(self, session: aiohttp.ClientSession, queue: asyncio.Queue):
         while not self._stop_flag.is_set():
@@ -142,10 +177,13 @@ class AsyncWebCrawler:
                 self.seen_content_hashes.add(content_hash)
 
                 soup = BeautifulSoup(html, "html.parser")
-                title = (soup.title.string.strip() if soup.title and soup.title.string else "")
+                title = soup.title.string.strip() if soup.title and soup.title.string else ""
                 visible_text = soup.get_text(separator=" ", strip=True)
                 emails = extract_emails(html, redact=self.redact_pii)
                 leaks = extract_leaks(html, redact=self.redact_pii)
+                exposure = scan_text_for_exposure(html, redact=self.redact_pii)
+
+                self._index_discovered_leaks(url, content_hash, html, visible_text)
 
                 self.results.append(
                     {
@@ -155,6 +193,8 @@ class AsyncWebCrawler:
                         "content_sha256": content_hash,
                         "emails": emails,
                         "leak_indicators": leaks,
+                        "pii_indicators": exposure["pii_indicators"],
+                        "risk_score": exposure["risk_score"],
                         "snippet": visible_text[:2000],
                     }
                 )
@@ -176,6 +216,8 @@ class AsyncWebCrawler:
         if not seeds:
             logger.error("No seed URLs provided")
             return []
+        for s in seeds:
+            validate_public_url(s, allow_onion=self.use_tor, resolve_dns=False)
         if self.use_tor and self.tor_manager:
             self.tor_manager.ensure_tor_ready()
 

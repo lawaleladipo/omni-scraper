@@ -1,0 +1,60 @@
+{
+  "version": "1.1.0",
+  "features": [
+    {
+      "id": "F01-legacy-compat",
+      "description": "Preserve all v0.4.0 CLI commands, fail-closed Tor socks5h, and 17 baseline unit tests",
+      "passes": true
+    },
+    {
+      "id": "F02-security-ssrf-auth",
+      "description": "SSRF private/metadata IP guard, salted scrypt auth, revocable HMAC tokens, SHA-256 API keys, DNS TXT domain verification",
+      "passes": true
+    },
+    {
+      "id": "F03-resilience-caching-queue",
+      "description": "Single-flight LRU+TTL+jitter cache, Token-Bucket HTTP 429 limiter, per-provider Circuit Breakers, AsyncJobQueue with DLQ",
+      "passes": true
+    },
+    {
+      "id": "F04-k-anonymity-passwords",
+      "description": "Zero-knowledge HIBP Pwned Passwords k-anonymity (5-char SHA-1 prefix + Add-Padding) and offline strength analyzer",
+      "passes": true
+    },
+    {
+      "id": "F05-email-and-staff-leaks",
+      "description": "Multi-source email & bulk org staff breach intelligence (XposedOrNot, HIBP v3, IntelX, local crawled paste index, Gravatar) with domain verification gate",
+      "passes": true
+    },
+    {
+      "id": "F06-pii-secrets-file-forensics",
+      "description": "22+ cloud/dev secret detectors + Luhn payment cards + SSN/NIN/BVN redaction + pure-Python PDF/DOCX/JPEG-EXIF/PNG metadata forensics",
+      "passes": true
+    },
+    {
+      "id": "F07-domain-brand-infra-osint",
+      "description": "DNS/SPF/DMARC/DKIM/CAA A-F grader, RDAP, crt.sh CT subdomains, Wayback CDX, urlscan.io, HTTP headers, Brand Lookalike MX Radar, Shodan InternetDB + CVEs",
+      "passes": true
+    },
+    {
+      "id": "F08-identity-osint",
+      "description": "100% offline E.164 phone intelligence and multi-platform username footprint discovery with unverified-lead labeling",
+      "passes": true
+    },
+    {
+      "id": "F09-hybrid-rag-and-ai-guardrails",
+      "description": "Hybrid RAG (FTS5 BM25 + semantic cosine -> RRF -> rerank, Recall@3 >= 0.90), OWASP LLM01 prompt-injection neutralization, citation post-validation, and grounded AI synthesis",
+      "passes": true
+    },
+    {
+      "id": "F10-api-v1-sse-preflight-docker",
+      "description": "Versioned /api/v1 with cursor pagination, Idempotency-Key, SSE streaming, Four Golden Signals metrics, AI feedback loop, Preflight headers/SEO/404/500, and hardened Dockerfile",
+      "passes": true
+    },
+    {
+      "id": "F11-extended-threat-feeds-and-webhooks",
+      "description": "28 OSINT & Threat-Intel integrations (Hudson Rock Cavalier, CISA KEV, Ransomware.live, OTX, abuse.ch URLhaus/ThreatFox, GreyNoise, RIPEstat, DNSBL, VirusTotal v3, AbuseIPDB v2, Censys v2, SecurityTrails, LeakCheck, DeHashed) + SSRF-safe Slack/Discord/Teams/JSON Alert Webhooks",
+      "passes": true
+    }
+  ]
+}

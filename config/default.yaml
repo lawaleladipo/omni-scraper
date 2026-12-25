@@ -1,12 +1,80 @@
+platform:
+  env: "development"
+  host: "127.0.0.1"
+  port: 8000
+  database_path: "data/omni_scraper.db"
+  secret_key: ""
+  session_ttl_seconds: 3600
+  require_domain_verification: true
+  allowed_origins:
+    - "http://127.0.0.1:8000"
+    - "http://localhost:8000"
+
+resilience:
+  cache_max_entries: 2048
+  cache_default_ttl_seconds: 300
+  cache_jitter_ratio: 0.15
+  rate_limit_rps: 5.0
+  rate_limit_burst: 25
+  circuit_failure_threshold: 4
+  circuit_recovery_seconds: 45
+  job_workers: 4
+  job_max_retries: 2
+  http_timeout_seconds: 12
+
 intelx:
   api_key: ""
   base_url: "https://free.intelx.io"
   rate_limit_delay: 1.0
   max_retries: 3
-  user_agent: "OmniScraper/0.4"
+  user_agent: "OmniScraper/1.1"
+
+hibp:
+  api_key: ""
+  base_url: "https://haveibeenpwned.com/api/v3"
+  pwned_passwords_url: "https://api.pwnedpasswords.com/range"
+  user_agent: "OmniScraper/1.1"
 
 shodan:
   api_key: ""
+  internetdb_url: "https://internetdb.shodan.io"
+
+feeds:
+  virustotal_api_key: ""
+  abuseipdb_api_key: ""
+  otx_api_key: ""
+  greynoise_api_key: ""
+  censys_api_id: ""
+  censys_api_secret: ""
+  securitytrails_api_key: ""
+  leakcheck_api_key: ""
+  dehashed_email: ""
+  dehashed_api_key: ""
+  abusech_auth_key: ""
+  cisa_kev_url: "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+  hudsonrock_base_url: "https://cavalier.hudsonrock.com/api/json/v2/osint-tools"
+  ransomware_live_url: "https://api.ransomware.live/v2"
+
+webhooks:
+  url: ""
+  format: "auto"
+  min_risk_score: 70
+
+github:
+  token: ""
+
+urlscan:
+  api_key: ""
+
+ai:
+  gemini_api_key: ""
+  openai_api_key: ""
+  anthropic_api_key: ""
+  fast_model: "gemini-2.5-flash-lite"
+  deep_model: "gemini-2.5-flash"
+  temperature: 0.1
+  max_output_tokens: 1400
+  rag_top_k: 4
 
 tor:
   host: "127.0.0.1"
@@ -22,13 +90,14 @@ crawler:
   request_timeout: 30
   request_delay: 2.0
   max_response_bytes: 5242880
-  redact_pii: false
-  user_agent: "OmniScraper-WebCrawler/0.4"
+  redact_pii: true
+  user_agent: "OmniScraper-WebCrawler/1.1"
   concurrency: 4
   seeds: []
 
 logging:
   level: "INFO"
+  json_format: true
   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
   file: "omni_scraper.log"
 

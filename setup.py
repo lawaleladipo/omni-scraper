@@ -11,8 +11,12 @@ with open(here / "requirements.txt", encoding="utf-8") as f:
 
 setup(
     name="omni-scraper",
-    version="0.4.0",
-    description="OPSEC-disciplined async Tor .onion crawler, secret/leak scanner, Intelligence X & Shodan OSINT CLI",
+    version="1.1.0",
+    description=(
+        "OPSEC-disciplined Leak Intelligence, Brand Protection & OSINT Platform "
+        "with Web Console, REST API v1, SSE Streaming, Hybrid RAG AI Analyst, "
+        "and fail-closed Tor crawling"
+    ),
     long_description=long_description,
     long_description_content_type="text/markdown",
     url="https://github.com/lawaleladipo/omni-scraper",
@@ -21,6 +25,13 @@ setup(
     license="MIT",
     package_dir={"": "src"},
     packages=find_packages(where="src"),
+    include_package_data=True,
+    package_data={
+        "omni_scraper": [
+            "web/templates/*.html",
+            "web/static/*",
+        ]
+    },
     python_requires=">=3.10",
     install_requires=install_requires,
     extras_require={

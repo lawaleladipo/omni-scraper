@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Omni-Scraper v1.0</title>
+  <meta name="description" content="Zero-knowledge password k-anonymity, PII redaction, offline phone OSINT, and privacy guardrails in Omni-Scraper.">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main class="container legal-page">
+    <a href="/" class="nav-link">&larr; Back to Omni-Scraper Console</a>
+    <h1>Privacy &amp; Data Minimization Policy</h1>
+    <div class="card stack">
+      <h2>1. Zero-Knowledge Password Verification</h2>
+      <p>Omni-Scraper never stores, logs, or transmits plaintext passwords to external services. In the web console, SHA-1 hashing runs locally in your browser via WebCrypto and only the 5-character SHA-1 prefix is queried against the HIBP Pwned Passwords Range API with <code>Add-Padding: true</code>.</p>
+      <h2>2. Default PII &amp; Secret Redaction</h2>
+      <p>Extracted credentials, API keys, payment card numbers, national IDs, emails, and phone numbers are masked by default before persisting findings or exporting reports. Structured JSON application logs automatically scrub secrets and bearer tokens.</p>
+      <h2>3. Offline-First Phone &amp; Document Forensics</h2>
+      <p>Phone number E.164/carrier/VoIP checks and file metadata EXIF/PDF/OOXML forensics run 100% locally inside your Omni-Scraper deployment with zero outbound data leakage.</p>
+      <h2>4. Local Storage &amp; Auditability</h2>
+      <p>All scan jobs, findings, and audit logs reside strictly in your self-hosted database (<code>OMNI_DATABASE_PATH</code>). You control retention, deletion, and export.</p>
+    </div>
+  </main>
+</body>
+</html>
