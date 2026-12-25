@@ -152,6 +152,43 @@ class TokenBucketRateLimiter:
         return False, round(retry_after, 2), 0
 
 
+class LoginBruteForceGuard:
+    """Per-account + IP failed-login tracker with exponential cooldown lockout."""
+
+    def __init__(self, max_failures: int = 5, base_lockout_seconds: float = 30.0):
+        self.max_failures = max(2, int(max_failures))
+        self.base_lockout_seconds = max(1.0, float(base_lockout_seconds))
+        self._state: Dict[str, Tuple[int, float]] = {}
+
+    def check_locked(self, key: str) -> Tuple[bool, float]:
+        """Return (is_locked, retry_after_seconds)."""
+        rec = self._state.get(key)
+        if not rec:
+            return False, 0.0
+        _, locked_until = rec
+        now = time.monotonic()
+        if locked_until > now:
+            return True, round(locked_until - now, 1)
+        return False, 0.0
+
+    def record_failure(self, key: str) -> Tuple[bool, float]:
+        now = time.monotonic()
+        count, _ = self._state.get(key, (0, 0.0))
+        count += 1
+        locked_until = 0.0
+        if count >= self.max_failures:
+            exponent = min(4, count - self.max_failures)
+            locked_until = now + (self.base_lockout_seconds * (2 ** exponent))
+        self._state[key] = (count, locked_until)
+        if len(self._state) > 10000:
+            oldest = next(iter(self._state))
+            self._state.pop(oldest, None)
+        return locked_until > now, round(max(0.0, locked_until - now), 1)
+
+    def record_success(self, key: str) -> None:
+        self._state.pop(key, None)
+
+
 class CircuitOpenError(RuntimeError):
     """Raised when an upstream provider circuit breaker is open."""
 

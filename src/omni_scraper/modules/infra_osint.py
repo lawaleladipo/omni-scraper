@@ -10,7 +10,7 @@ import httpx
 
 from ..config.settings import config
 from ..core.resilience import CircuitBreakerRegistry, SingleFlightCache, async_retry
-from ..core.security import validate_public_ip
+from ..core.security import safe_httpx_get, validate_public_ip
 from ..utils.logger import setup_logger
 from .shodan_lookup import ShodanLookup
 from .threat_feeds import ThreatFeedsEngine
@@ -121,28 +121,29 @@ class InfraOSINTCollector:
             cb = self.circuits.get("rdap")
 
             async def _req() -> Dict[str, Any]:
-                async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
-                    resp = await client.get(
-                        f"https://rdap.org/ip/{clean_ip}",
-                        headers={"User-Agent": "OmniScraper/1.1", "Accept": "application/rdap+json"},
-                    )
-                    if resp.status_code >= 500 or resp.status_code == 429:
-                        resp.raise_for_status()
-                    if resp.status_code != 200:
-                        return {"status": "degraded"}
-                    raw = resp.json() or {}
-                    cidrs = [
-                        f"{c.get('v4prefix') or c.get('v6prefix')}/{c.get('length')}"
-                        for c in raw.get("cidr0_cidrs", [])
-                    ]
-                    return {
-                        "status": "ok",
-                        "name": raw.get("name"),
-                        "handle": raw.get("handle"),
-                        "country": raw.get("country"),
-                        "cidrs": cidrs,
-                        "source_url": f"https://rdap.org/ip/{clean_ip}",
-                    }
+                resp = await safe_httpx_get(
+                    f"https://rdap.org/ip/{clean_ip}",
+                    headers={"User-Agent": "OmniScraper/1.1", "Accept": "application/rdap+json"},
+                    timeout=self.timeout,
+                    max_redirects=3,
+                )
+                if resp.status_code >= 500 or resp.status_code == 429:
+                    resp.raise_for_status()
+                if resp.status_code != 200:
+                    return {"status": "degraded"}
+                raw = resp.json() or {}
+                cidrs = [
+                    f"{c.get('v4prefix') or c.get('v6prefix')}/{c.get('length')}"
+                    for c in raw.get("cidr0_cidrs", [])
+                ]
+                return {
+                    "status": "ok",
+                    "name": raw.get("name"),
+                    "handle": raw.get("handle"),
+                    "country": raw.get("country"),
+                    "cidrs": cidrs,
+                    "source_url": f"https://rdap.org/ip/{clean_ip}",
+                }
 
             return await cb.call(_req)
 

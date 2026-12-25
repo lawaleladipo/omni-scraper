@@ -124,18 +124,23 @@
         pill.textContent = `System ${health.data.status.toUpperCase()} · ${torTag}`;
       }
       const aiKpi = document.getElementById("kpi-ai");
-      if (aiKpi) aiKpi.textContent = health.data.providers.ai_llm_provider;
+      if (aiKpi && health.data.providers) aiKpi.textContent = health.data.providers.ai_llm_provider;
 
-      const met = await apiJson("/api/v1/metrics");
-      const gs = met.data.golden_signals;
-      const p95El = document.getElementById("kpi-p95");
-      const cacheEl = document.getElementById("kpi-cache");
-      const qEl = document.getElementById("kpi-queue");
-      if (p95El) p95El.textContent = `${gs.latency_ms.p95} ms`;
-      if (cacheEl) cacheEl.textContent = `${Math.round((met.data.cache.hit_rate || 0) * 100)}%`;
-      if (qEl) qEl.textContent = String(gs.saturation.queue.queue_depth || 0);
-      const pre = document.getElementById("metrics-json");
-      if (pre) pre.textContent = JSON.stringify(met.data, null, 2);
+      try {
+        const met = await apiJson("/api/v1/metrics");
+        const gs = met.data.golden_signals;
+        const p95El = document.getElementById("kpi-p95");
+        const cacheEl = document.getElementById("kpi-cache");
+        const qEl = document.getElementById("kpi-queue");
+        if (p95El) p95El.textContent = `${gs.latency_ms.p95} ms`;
+        if (cacheEl) cacheEl.textContent = `${Math.round((met.data.cache.hit_rate || 0) * 100)}%`;
+        if (qEl) qEl.textContent = String(gs.saturation.queue.queue_depth || 0);
+        const pre = document.getElementById("metrics-json");
+        if (pre) pre.textContent = JSON.stringify(met.data, null, 2);
+      } catch (_) {
+        const pre = document.getElementById("metrics-json");
+        if (pre) pre.textContent = "Telemetry metrics require authentication in production mode.";
+      }
     } catch (err) {
       const pill = document.getElementById("health-pill");
       if (pill) pill.textContent = "Health Check Degraded";

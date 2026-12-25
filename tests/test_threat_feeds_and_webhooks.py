@@ -209,8 +209,25 @@ def test_api_v1_feeds_status_cisa_kev_threat_feeds_and_webhook_ssrf_guard():
         assert bad_ip.status_code == 400
         assert bad_ip.json()["error"]["code"] == "SSRF_BLOCKED"
 
-        # SSRF blocked on internal webhook URL
-        bad_wh = client.post("/api/v1/webhooks/test", json={"webhook_url": "http://169.254.169.254/latest/meta-data/"})
+        # Unauthenticated webhook test rejected (401)
+        unauth_wh = client.post("/api/v1/webhooks/test", json={"webhook_url": "http://169.254.169.254/latest/meta-data/"})
+        assert unauth_wh.status_code == 401
+
+        # Authenticated org_admin still blocked by SSRF guard on internal webhook URL
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "admin@example.org",
+                "full_name": "Wale Oladipo",
+                "password": "AdminStrongPassword!2026",
+            },
+        )
+        token = reg.json()["data"]["access_token"]
+        bad_wh = client.post(
+            "/api/v1/webhooks/test",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"webhook_url": "http://169.254.169.254/latest/meta-data/"},
+        )
         assert bad_wh.status_code == 400
         assert bad_wh.json()["error"]["code"] == "SSRF_BLOCKED"
 

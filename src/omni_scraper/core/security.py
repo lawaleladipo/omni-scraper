@@ -12,9 +12,10 @@ import secrets
 import socket
 import time
 from typing import Any, Dict, Optional, Tuple
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import dns.resolver
+import httpx
 
 from ..config.settings import config
 
@@ -158,6 +159,64 @@ def validate_public_url(
             pass
 
     return raw
+
+
+async def safe_httpx_get(
+    url: str,
+    *,
+    headers: Optional[Dict[str, str]] = None,
+    timeout: float = 8.0,
+    max_redirects: int = 3,
+    allow_onion: bool = False,
+    resolve_dns: bool = True,
+) -> httpx.Response:
+    """
+    SSRF-safe HTTP GET that disables blind redirects and validates EVERY redirect hop
+    (including resolved DNS IPs) before following, preventing 302 -> 169.254.169.254 bypasses.
+    """
+    current_url = validate_public_url(url, allow_onion=allow_onion, resolve_dns=resolve_dns)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        for _ in range(max_redirects + 1):
+            resp = await client.get(current_url, headers=headers)
+            if resp.status_code in (301, 302, 303, 307, 308):
+                loc = resp.headers.get("location")
+                if not loc:
+                    return resp
+                next_url = urljoin(current_url, loc.strip())
+                current_url = validate_public_url(
+                    next_url, allow_onion=allow_onion, resolve_dns=resolve_dns
+                )
+                continue
+            return resp
+    raise SSRFError(f"Blocked request: exceeded maximum safe redirects ({max_redirects}).")
+
+
+# --- Signed Per-Browser Anonymous Workspace Cookie (Prevents Cross-User Data Bleed) ---
+
+def create_anon_workspace_cookie(
+    workspace_id: Optional[str] = None, *, secret_key: Optional[str] = None
+) -> Tuple[str, str]:
+    """Create an HMAC-signed anonymous workspace ID cookie. Returns (workspace_id, cookie_value)."""
+    ws_id = workspace_id or f"anon_{secrets.token_hex(12)}"
+    key = (secret_key or config.get("platform.secret_key") or "dev-fallback-key").encode("utf-8")
+    sig = _b64u_encode(hmac.new(key, ws_id.encode("ascii"), hashlib.sha256).digest())
+    return ws_id, f"{ws_id}.{sig}"
+
+
+def verify_anon_workspace_cookie(
+    cookie_value: Optional[str], *, secret_key: Optional[str] = None
+) -> Optional[str]:
+    """Verify HMAC signature on an anonymous workspace cookie; returns workspace_id or None."""
+    if not cookie_value or "." not in cookie_value:
+        return None
+    ws_id, _, sig = cookie_value.strip().partition(".")
+    if not ws_id.startswith("anon_") or len(ws_id) > 40:
+        return None
+    key = (secret_key or config.get("platform.secret_key") or "dev-fallback-key").encode("utf-8")
+    expected = _b64u_encode(hmac.new(key, ws_id.encode("ascii"), hashlib.sha256).digest())
+    if not hmac.compare_digest(expected, sig):
+        return None
+    return ws_id
 
 
 # --- Password Hashing (stdlib scrypt — salted, memory-hard, zero native build friction) ---

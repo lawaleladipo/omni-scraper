@@ -136,7 +136,7 @@ class AlertWebhookDispatcher:
         cb = self.circuits.get("alert_webhook")
 
         async def _post() -> int:
-            async with httpx.AsyncClient(timeout=8.0) as client:
+            async with httpx.AsyncClient(timeout=8.0, follow_redirects=False) as client:
                 resp = await client.post(url, json=payload, headers={"User-Agent": "OmniScraper/1.1"})
                 if resp.status_code >= 500 or resp.status_code == 429:
                     resp.raise_for_status()

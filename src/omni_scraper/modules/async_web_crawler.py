@@ -95,8 +95,8 @@ class AsyncWebCrawler:
     async def _fetch(self, session: aiohttp.ClientSession, url: str) -> Optional[str]:
         headers = {"User-Agent": self.user_agent}
         try:
-            validate_public_url(url, allow_onion=self.use_tor, resolve_dns=False)
-            async with session.get(url, headers=headers, timeout=self.timeout) as resp:
+            validate_public_url(url, allow_onion=self.use_tor, resolve_dns=not self.use_tor)
+            async with session.get(url, headers=headers, timeout=self.timeout, allow_redirects=False) as resp:
                 if resp.status == 429 and self.tor_manager:
                     logger.warning(f"HTTP 429 on {url}; requesting Tor circuit rotation")
                     try:

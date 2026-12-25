@@ -298,6 +298,17 @@ class Storage:
         except Exception:
             return False
 
+    def ensure_workspace(self, org_id: str, name: str = "Isolated Anonymous Session") -> None:
+        """Ensure an isolated per-browser anonymous workspace row exists."""
+        with self.transaction() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO organizations (id, name, plan, created_at)
+                VALUES (?, ?, 'community', ?)
+                """,
+                (org_id, name, utc_now_iso()),
+            )
+
     # --- Organizations & Users ---
 
     def create_user_and_org(

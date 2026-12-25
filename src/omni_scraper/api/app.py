@@ -20,6 +20,7 @@ from ..config.settings import config
 from ..core.security import (
     SSRFError,
     create_access_token,
+    create_anon_workspace_cookie,
     generate_api_key,
     generate_domain_challenge,
     hash_api_key,
@@ -28,6 +29,7 @@ from ..core.security import (
     validate_public_ip,
     validate_public_url,
     verify_access_token,
+    verify_anon_workspace_cookie,
     verify_domain_txt,
     verify_password,
 )
@@ -65,6 +67,12 @@ logger = setup_logger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 TEMPLATES_DIR = WEB_DIR / "templates"
 STATIC_DIR = WEB_DIR / "static"
+
+MAX_JSON_BODY_BYTES = 512 * 1024        # 512 KB cap on JSON API payloads
+MAX_UPLOAD_BODY_BYTES = 12 * 1024 * 1024  # 12 MB cap on file-metadata uploads
+ANON_WORKSPACE_COOKIE = "omni_ws"
+# Equalizes scrypt timing when login email does not exist (prevents email enumeration)
+_DUMMY_PASSWORD_HASH = hash_password("DummyTimingDefensePassphrase!2026")
 
 SECURITY_HEADERS = {
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
@@ -196,6 +204,32 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         golden_signals.in_flight += 1
 
         try:
+            # Hard request body-size cap before payload parsing (DoS / OOM defense)
+            if request.url.path.startswith("/api/"):
+                cl_hdr = request.headers.get("content-length")
+                if cl_hdr:
+                    try:
+                        cl_val = int(cl_hdr)
+                    except ValueError:
+                        cl_val = 0
+                    limit_bytes = (
+                        MAX_UPLOAD_BODY_BYTES
+                        if request.url.path == "/api/v1/tools/file-metadata"
+                        else MAX_JSON_BODY_BYTES
+                    )
+                    if cl_val > limit_bytes:
+                        latency = (time.perf_counter() - t0) * 1000.0
+                        golden_signals.record_request(413, latency)
+                        resp = _err(
+                            "PAYLOAD_TOO_LARGE",
+                            f"Request body exceeds maximum allowed size ({limit_bytes} bytes).",
+                            status_code=413,
+                        )
+                        resp.headers["X-Request-Id"] = req_id
+                        for hk, hv in SECURITY_HEADERS.items():
+                            resp.headers.setdefault(hk, hv)
+                        return resp
+
             # Token-bucket rate limit on /api/v1/* (exempt /api/health & static pages)
             if request.url.path.startswith("/api/v1/"):
                 client_ip = request.client.host if request.client else "local"
@@ -221,6 +255,19 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             response = await call_next(request)
             latency = (time.perf_counter() - t0) * 1000.0
             golden_signals.record_request(response.status_code, latency)
+
+            new_cookie = getattr(request.state, "new_anon_cookie", None)
+            if new_cookie:
+                is_prod = str(config.get("platform.env", "development")).lower() == "production"
+                response.set_cookie(
+                    key=ANON_WORKSPACE_COOKIE,
+                    value=new_cookie,
+                    httponly=True,
+                    secure=is_prod,
+                    samesite="lax",
+                    max_age=86400 * 7,
+                    path="/",
+                )
 
             response.headers["X-Request-Id"] = req_id
             response.headers["X-Trace-Id"] = trc_id
@@ -262,6 +309,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     # --- Auth Context Dependency (Supports Anonymous Individual Mode + Authenticated Org Mode) ---
 
     def get_actor(
+        request: Request,
         authorization: Optional[str] = Header(default=None),
         x_api_key: Optional[str] = Header(default=None),
     ) -> Dict[str, Any]:
@@ -292,13 +340,21 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
                 "exp": claims["exp"],
                 "auth_type": "bearer",
             }
+        # Isolated per-browser signed HttpOnly anonymous workspace (prevents cross-user data bleed)
+        existing_ws = verify_anon_workspace_cookie(request.cookies.get(ANON_WORKSPACE_COOKIE))
+        if existing_ws:
+            ws_id = existing_ws
+        else:
+            ws_id, cookie_val = create_anon_workspace_cookie()
+            request.state.new_anon_cookie = cookie_val
+        runtime.storage.ensure_workspace(ws_id)
         return {
             "authenticated": False,
             "user_id": None,
-            "org_id": "org_public",
+            "org_id": ws_id,
             "email": None,
             "role": "individual",
-            "auth_type": "public_workspace",
+            "auth_type": "isolated_anonymous_session",
         }
 
     def require_auth(actor: Dict[str, Any] = Depends(get_actor)) -> Dict[str, Any]:
@@ -356,6 +412,14 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     @app.get("/api/health")
     async def health():
         db_ok = runtime.storage.ping()
+        if str(config.get("platform.env", "development")).lower() == "production":
+            return _ok(
+                {
+                    "status": "healthy" if db_ok else "degraded",
+                    "version": __version__,
+                    "providers": {"ai_llm_provider": config.provider_readiness().get("ai_llm_provider")},
+                }
+            )
         tor_reachable = TorManager().is_socks_reachable(timeout=0.2)
         return _ok(
             {
@@ -370,7 +434,16 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         )
 
     @app.get("/api/v1/metrics")
-    async def metrics():
+    async def metrics(actor: Dict[str, Any] = Depends(get_actor)):
+        if (
+            str(config.get("platform.env", "development")).lower() == "production"
+            and not actor["authenticated"]
+        ):
+            return _err(
+                "UNAUTHORIZED",
+                "Authentication required to inspect production telemetry metrics.",
+                status_code=401,
+            )
         return _ok(
             golden_signals.snapshot(
                 cache_stats=runtime.cache.stats(),
@@ -420,9 +493,27 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         ts_err = await _require_turnstile(request, "login", body.cf_turnstile_response)
         if ts_err is not None:
             return ts_err
+
+        client_ip = request.client.host if request.client else "local"
+        lock_key = f"{body.email.strip().lower()}:{client_ip}"
+        locked, retry_after = runtime.login_guard.check_locked(lock_key)
+        if locked:
+            resp = _err(
+                "ACCOUNT_LOCKED",
+                "Too many failed login attempts. Please wait before trying again.",
+                status_code=429,
+            )
+            resp.headers["Retry-After"] = str(int(max(1, round(retry_after))))
+            return resp
+
         user = runtime.storage.get_user_by_email(body.email)
-        if not user or not verify_password(body.password, user["password_hash"]):
+        pw_ok = verify_password(
+            body.password, user["password_hash"] if user else _DUMMY_PASSWORD_HASH
+        )
+        if not user or not pw_ok:
+            runtime.login_guard.record_failure(lock_key)
             return _err("UNAUTHORIZED", "Invalid email or password.", status_code=401)
+        runtime.login_guard.record_success(lock_key)
         token, _, exp = create_access_token(
             user_id=user["id"], email=user["email"], org_id=user["org_id"], role=user["role"]
         )
@@ -561,8 +652,16 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
             elif body.scan_type == "infrastructure":
                 validate_public_ip(body.target)
             elif body.scan_type == "darkweb_crawl":
+                if not actor["authenticated"]:
+                    return _err(
+                        "AUTH_REQUIRED",
+                        "Authenticated organization account required to launch multi-page web/dark-web crawls.",
+                        status_code=401,
+                    )
                 use_tor = bool(body.options.get("use_tor", True))
-                validate_public_url(body.target, allow_onion=use_tor, resolve_dns=False)
+                body.options["max_pages"] = max(1, min(25, int(body.options.get("max_pages", 5))))
+                body.options["max_depth"] = max(0, min(2, int(body.options.get("max_depth", 1))))
+                validate_public_url(body.target, allow_onion=use_tor, resolve_dns=not use_tor)
             elif body.scan_type == "staff_audit":
                 emails = body.options.get("emails") or [
                     e.strip() for e in body.target.replace(",", "\n").splitlines() if e.strip()
@@ -859,7 +958,15 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
         )
 
     @app.post("/api/v1/webhooks/test")
-    async def test_webhook(body: WebhookTestRequest):
+    async def test_webhook(
+        body: WebhookTestRequest, actor: Dict[str, Any] = Depends(require_auth)
+    ):
+        if body.webhook_url and actor.get("role") != "org_admin":
+            return _err(
+                "FORBIDDEN",
+                "Only org_admin users may test custom webhook URLs.",
+                status_code=403,
+            )
         sample_job = {
             "id": "scan_webhook_test",
             "scan_type": "organization",
@@ -955,7 +1062,7 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
     async def list_audit_logs(
         after: Optional[str] = Query(default=None),
         limit: int = Query(default=25, ge=1, le=100),
-        actor: Dict[str, Any] = Depends(get_actor),
+        actor: Dict[str, Any] = Depends(require_auth),
     ):
         items, next_cursor = runtime.storage.list_audit_logs_cursor(
             actor["org_id"], after=after, limit=limit

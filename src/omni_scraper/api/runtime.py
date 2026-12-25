@@ -8,6 +8,7 @@ from ..config.settings import config
 from ..core.job_queue import AsyncJobQueue, SSEEventBus
 from ..core.resilience import (
     CircuitBreakerRegistry,
+    LoginBruteForceGuard,
     SingleFlightCache,
     TokenBucketRateLimiter,
 )
@@ -28,6 +29,7 @@ class PlatformRuntime:
             rps=float(config.get("resilience.rate_limit_rps", 5.0)),
             burst=int(config.get("resilience.rate_limit_burst", 25)),
         )
+        self.login_guard = LoginBruteForceGuard(max_failures=5, base_lockout_seconds=30.0)
         self.circuits = CircuitBreakerRegistry(
             failure_threshold=int(config.get("resilience.circuit_failure_threshold", 4)),
             recovery_seconds=float(config.get("resilience.circuit_recovery_seconds", 45)),

@@ -60,7 +60,7 @@ class AsyncScraper:
         headers = {"User-Agent": self.user_agent}
         async with aiohttp.ClientSession(connector=connector, timeout=timeout) as session:
             try:
-                async with session.get(url, headers=headers) as resp:
+                async with session.get(url, headers=headers, allow_redirects=False) as resp:
                     if resp.status != 200:
                         logger.warning(f"Scrape non-200 {url}: {resp.status}")
                         return {

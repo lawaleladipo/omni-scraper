@@ -13,7 +13,7 @@ import httpx
 
 from ..config.settings import config
 from ..core.resilience import CircuitBreakerRegistry, SingleFlightCache, async_retry
-from ..core.security import validate_domain, validate_public_url
+from ..core.security import safe_httpx_get, validate_domain, validate_public_url
 from ..utils.logger import setup_logger
 
 logger = setup_logger(__name__)
@@ -190,46 +190,47 @@ class DomainOSINTCollector:
             cb = self.circuits.get("rdap")
 
             async def _req() -> Dict[str, Any]:
-                async with httpx.AsyncClient(timeout=self.timeout, follow_redirects=True) as client:
-                    resp = await client.get(
-                        f"https://rdap.org/domain/{quote(clean)}",
-                        headers={"User-Agent": "OmniScraper/1.0", "Accept": "application/rdap+json"},
-                    )
-                    if resp.status_code == 404:
-                        return {"status": "not_found"}
-                    if resp.status_code >= 500 or resp.status_code == 429:
-                        resp.raise_for_status()
-                    if resp.status_code != 200:
-                        return {"status": "degraded", "http_status": resp.status_code}
-                    raw = resp.json()
-                    events = {ev.get("eventAction"): ev.get("eventDate") for ev in raw.get("events", [])}
-                    registrar = None
-                    for ent in raw.get("entities", []):
-                        if "registrar" in (ent.get("roles") or []):
-                            vcard = (ent.get("vcardArray") or [None, []])[1]
-                            for entry in vcard:
-                                if isinstance(entry, list) and entry and entry[0] == "fn":
-                                    registrar = entry[3]
-                                    break
-                    created = events.get("registration")
-                    age_days = None
-                    if created:
-                        try:
-                            dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
-                            age_days = (datetime.now(timezone.utc) - dt).days
-                        except Exception:
-                            pass
-                    return {
-                        "status": "ok",
-                        "registrar": registrar,
-                        "registered_at": created,
-                        "expires_at": events.get("expiration"),
-                        "last_changed": events.get("last changed"),
-                        "domain_age_days": age_days,
-                        "statuses": raw.get("status", []),
-                        "dnssec_signed": bool((raw.get("secureDNS") or {}).get("delegationSigned")),
-                        "source_url": f"https://rdap.org/domain/{clean}",
-                    }
+                resp = await safe_httpx_get(
+                    f"https://rdap.org/domain/{quote(clean)}",
+                    headers={"User-Agent": "OmniScraper/1.1", "Accept": "application/rdap+json"},
+                    timeout=self.timeout,
+                    max_redirects=3,
+                )
+                if resp.status_code == 404:
+                    return {"status": "not_found"}
+                if resp.status_code >= 500 or resp.status_code == 429:
+                    resp.raise_for_status()
+                if resp.status_code != 200:
+                    return {"status": "degraded", "http_status": resp.status_code}
+                raw = resp.json()
+                events = {ev.get("eventAction"): ev.get("eventDate") for ev in raw.get("events", [])}
+                registrar = None
+                for ent in raw.get("entities", []):
+                    if "registrar" in (ent.get("roles") or []):
+                        vcard = (ent.get("vcardArray") or [None, []])[1]
+                        for entry in vcard:
+                            if isinstance(entry, list) and entry and entry[0] == "fn":
+                                registrar = entry[3]
+                                break
+                created = events.get("registration")
+                age_days = None
+                if created:
+                    try:
+                        dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                        age_days = (datetime.now(timezone.utc) - dt).days
+                    except Exception:
+                        pass
+                return {
+                    "status": "ok",
+                    "registrar": registrar,
+                    "registered_at": created,
+                    "expires_at": events.get("expiration"),
+                    "last_changed": events.get("last changed"),
+                    "domain_age_days": age_days,
+                    "statuses": raw.get("status", []),
+                    "dnssec_signed": bool((raw.get("secureDNS") or {}).get("delegationSigned")),
+                    "source_url": f"https://rdap.org/domain/{clean}",
+                }
 
             return await cb.call(
                 lambda: async_retry(
@@ -443,30 +444,38 @@ class DomainOSINTCollector:
                 "x-frame-options",
                 "referrer-policy",
             ]
-            async with httpx.AsyncClient(timeout=8.0, follow_redirects=True) as client:
-                resp = await client.get(url, headers={"User-Agent": "OmniScraper/1.0"})
-                hdrs = {k.lower(): v for k, v in resp.headers.items()}
-                present = {h: hdrs[h] for h in required if h in hdrs}
-                missing = [h for h in required if h not in hdrs]
-                sec_txt_found = False
-                try:
-                    st = await client.get(
-                        f"https://{clean}/.well-known/security.txt",
-                        headers={"User-Agent": "OmniScraper/1.0"},
-                    )
-                    sec_txt_found = st.status_code == 200 and "contact:" in st.text.lower()
-                except Exception:
-                    pass
-                return {
-                    "status": "ok",
-                    "http_status": resp.status_code,
-                    "server": hdrs.get("server"),
-                    "powered_by": hdrs.get("x-powered-by"),
-                    "present_headers": present,
-                    "missing_headers": missing,
-                    "security_txt_present": sec_txt_found,
-                    "source_url": str(resp.url),
-                }
+            resp = await safe_httpx_get(
+                url,
+                headers={"User-Agent": "OmniScraper/1.1"},
+                timeout=8.0,
+                max_redirects=3,
+                resolve_dns=True,
+            )
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            present = {h: hdrs[h] for h in required if h in hdrs}
+            missing = [h for h in required if h not in hdrs]
+            sec_txt_found = False
+            try:
+                st = await safe_httpx_get(
+                    f"https://{clean}/.well-known/security.txt",
+                    headers={"User-Agent": "OmniScraper/1.1"},
+                    timeout=6.0,
+                    max_redirects=2,
+                    resolve_dns=True,
+                )
+                sec_txt_found = st.status_code == 200 and "contact:" in st.text.lower()
+            except Exception:
+                pass
+            return {
+                "status": "ok",
+                "http_status": resp.status_code,
+                "server": hdrs.get("server"),
+                "powered_by": hdrs.get("x-powered-by"),
+                "present_headers": present,
+                "missing_headers": missing,
+                "security_txt_present": sec_txt_found,
+                "source_url": str(resp.url),
+            }
 
         try:
             data, _ = await self.cache.get_or_load(cache_key, _load, ttl=600)
