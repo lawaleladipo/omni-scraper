@@ -1,9 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/index.py": {
+      "includeFiles": "src/omni_scraper/web/**"
+    }
+  },
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/api/index"
+      "source": "/",
+      "destination": "/api/index?__omni_path=/"
+    },
+    {
+      "source": "/((?!api/index(?:/|$)).*)",
+      "destination": "/api/index?__omni_path=/$1"
     }
   ]
 }

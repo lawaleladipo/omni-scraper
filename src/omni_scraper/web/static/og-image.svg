@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" fill="none">
+  <rect width="1200" height="630" fill="#000000"/>
+  <defs>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M 48 0 L 0 0 0 48" fill="none" stroke="#141414" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="glow" cx="50%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect x="64" y="64" width="1072" height="502" rx="20" fill="#0A0A0A" stroke="#1F1F1F" stroke-width="1.5"/>
+  <!-- Emblem -->
+  <g transform="translate(112, 128) scale(1.45)">
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="#111111" stroke="#2E2E2E" stroke-width="1.5"/>
+    <path d="M32 10L50 18.5V34.5C50 45.2 42.2 52.3 32 55.5C21.8 52.3 14 45.2 14 34.5V18.5L32 10Z" stroke="#FFFFFF" stroke-width="2" fill="none"/>
+    <path d="M19.5 32C22.8 26.8 27.1 24.5 32 24.5C36.9 24.5 41.2 26.8 44.5 32C41.2 37.2 36.9 39.5 32 39.5C27.1 39.5 22.8 37.2 19.5 32Z" stroke="#FFFFFF" stroke-width="1.8" fill="#000000"/>
+    <circle cx="32" cy="32" r="4.5" fill="#22C55E"/>
+  </g>
+  <text x="232" y="176" fill="#FFFFFF" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="48" font-weight="700" letter-spacing="-1.5">Omni-Scraper</text>
+  <text x="234" y="214" fill="#888888" font-family="ui-monospace, Menlo, monospace" font-size="20">v1.0 · Leak Intelligence · Brand Protection · 28 OSINT Feeds</text>
+  <text x="112" y="316" fill="#FAFAFA" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="44" font-weight="700" letter-spacing="-1.2">Know what leaked before attackers do.</text>
+  <text x="112" y="368" fill="#A1A1AA" font-family="-apple-system, BlinkMacSystemFont, Inter, Segoe UI, sans-serif" font-size="24">Zero-knowledge k-anonymity passwords · Staff breach audits · Infostealers · CISA KEV · Hybrid RAG AI</text>
+  <g font-family="ui-monospace, Menlo, monospace" font-size="16">
+    <rect x="112" y="424" width="236" height="44" rx="8" fill="#FFFFFF"/>
+    <text x="136" y="452" fill="#000000" font-weight="700">16 Free Zero-Key Feeds</text>
+    <rect x="364" y="424" width="236" height="44" rx="8" fill="#111111" stroke="#2A2A2A"/>
+    <text x="386" y="452" fill="#EDEDED">Hudson Rock + CISA KEV</text>
+    <rect x="616" y="424" width="224" height="44" rx="8" fill="#111111" stroke="#2A2A2A"/>
+    <text x="640" y="452" fill="#EDEDED">OWASP LLM01 Guarded</text>
+  </g>
+</svg>

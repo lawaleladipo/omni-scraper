@@ -1151,13 +1151,14 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
 
     @app.get("/favicon.svg")
     async def favicon_svg():
+        logo_path = STATIC_DIR / "logo.svg"
+        if logo_path.exists():
+            return Response(content=logo_path.read_text(encoding="utf-8"), media_type="image/svg+xml")
         svg = (
-            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
-            '<rect width="64" height="64" rx="14" fill="#0B1220"/>'
-            '<path d="M32 10L52 18V33C52 44.5 43.3 53.6 32 57C20.7 53.6 12 44.5 12 33V18L32 10Z" '
-            'fill="none" stroke="#38BDF8" stroke-width="4"/>'
-            '<circle cx="32" cy="32" r="8" fill="#38BDF8"/>'
-            "</svg>"
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">'
+            '<rect x="2" y="2" width="60" height="60" rx="14" fill="#0A0A0A" stroke="#2E2E2E" stroke-width="1.5"/>'
+            '<path d="M32 10L50 18.5V34.5C50 45.2 42.2 52.3 32 55.5C21.8 52.3 14 45.2 14 34.5V18.5L32 10Z" stroke="#FFFFFF" stroke-width="2"/>'
+            '<circle cx="32" cy="32" r="4.5" fill="#22C55E"/></svg>'
         )
         return Response(content=svg, media_type="image/svg+xml")
 
@@ -1169,8 +1170,8 @@ def create_app(db_path: Optional[str] = None) -> FastAPI:
                 "short_name": "Omni-Scraper",
                 "start_url": "/",
                 "display": "standalone",
-                "background_color": "#0B1220",
-                "theme_color": "#0EA5E9",
+                "background_color": "#000000",
+                "theme_color": "#000000",
                 "icons": [{"src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml"}],
             },
             media_type="application/manifest+json",

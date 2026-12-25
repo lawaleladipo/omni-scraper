@@ -100,19 +100,88 @@
     });
   }
 
+  function switchTab(tabName) {
+    document.querySelectorAll(".tab").forEach((t) => {
+      const match = t.dataset.tab === tabName;
+      t.classList.toggle("active", match);
+      t.setAttribute("aria-selected", match ? "true" : "false");
+    });
+    document.querySelectorAll(".tab-panel").forEach((p) => {
+      p.classList.toggle("active", p.id === `tab-${tabName}`);
+    });
+  }
+
   document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((t) => {
-        t.classList.remove("active");
-        t.setAttribute("aria-selected", "false");
-      });
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-      btn.classList.add("active");
-      btn.setAttribute("aria-selected", "true");
-      const panel = document.getElementById(`tab-${btn.dataset.tab}`);
-      if (panel) panel.classList.add("active");
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll(".chip[data-jump]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      switchTab(chip.dataset.jump);
+      const panel = document.getElementById(`tab-${chip.dataset.jump}`);
+      if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   });
+
+  // --- Universal OSINT Omnibar Auto-Classifier ---
+  function classifyOmnibar(raw) {
+    const v = (raw || "").trim();
+    if (!v) return { label: "AUTO", scanType: "individual", opts: {} };
+    if (/^[a-fA-F0-9]{64}$/.test(v)) return { label: "SHA-256", scanType: "threat_intel", opts: { indicator_type: "sha256" } };
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v)) return { label: "EMAIL", scanType: "individual", opts: { email: v } };
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(v) || v.includes(":")) return { label: "PUBLIC IP", scanType: "infrastructure", opts: {} };
+    if (/^\+[1-9]\d{6,15}$/.test(v.replace(/[\s()-]/g, ""))) return { label: "PHONE", scanType: "individual", opts: { phone: v } };
+    if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(v) && !v.includes(" ")) return { label: "DOMAIN", scanType: "organization", opts: { include_brand_radar: true } };
+    if (v.length > 45 || v.includes(" ")) return { label: "PII / TEXT", scanType: "pii_scan", opts: { content: v } };
+    return { label: "USERNAME", scanType: "individual", opts: { username: v } };
+  }
+
+  const omnibarInput = document.getElementById("omnibar-input");
+  const omnibarType = document.getElementById("omnibar-type");
+  const omnibarForm = document.getElementById("form-omnibar");
+  if (omnibarInput && omnibarType) {
+    omnibarInput.addEventListener("input", () => {
+      omnibarType.textContent = classifyOmnibar(omnibarInput.value).label;
+    });
+  }
+  if (omnibarForm && omnibarInput) {
+    omnibarForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const raw = omnibarInput.value.trim();
+      if (!raw) return;
+      const detected = classifyOmnibar(raw);
+      try {
+        await startScan(detected.scanType, raw, { ...detected.opts, redact: true });
+      } catch (err) {
+        alert(err.message);
+      }
+    });
+  }
+
+  let latestScanPayload = null;
+  const rawToggleBtn = document.getElementById("btn-toggle-raw");
+  if (rawToggleBtn) {
+    rawToggleBtn.addEventListener("click", () => {
+      const rawPre = document.getElementById("raw-json-view");
+      const structDiv = document.getElementById("structured-view");
+      const showingRaw = !rawPre.classList.contains("hidden");
+      rawPre.classList.toggle("hidden", showingRaw);
+      structDiv.classList.toggle("hidden", !showingRaw);
+      rawToggleBtn.textContent = showingRaw ? "Pretty-print JSON" : "Structured View";
+      if (!showingRaw && latestScanPayload) {
+        rawPre.textContent = JSON.stringify(latestScanPayload, null, 2);
+      }
+    });
+  }
+
+  function updateRiskMeter(score, sev) {
+    const fill = document.getElementById("risk-meter-fill");
+    if (!fill) return;
+    const pct = Math.max(4, Math.min(100, Number(score) || 0));
+    fill.style.width = `${pct}%`;
+    const colorMap = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#38bdf8", info: "#22c55e" };
+    fill.style.background = colorMap[String(sev || "info").toLowerCase()] || "#22c55e";
+  }
 
   // --- Health & Golden Signals Telemetry ---
   async function refreshTelemetry() {
@@ -120,8 +189,8 @@
       const health = await apiJson("/api/health");
       const pill = document.getElementById("health-pill");
       if (pill) {
-        const torTag = health.data.tor_socks_reachable ? "Tor Ready" : "Clearnet Ready";
-        pill.textContent = `System ${health.data.status.toUpperCase()} · ${torTag}`;
+        const label = health.data.tor_socks_reachable ? "Operational · Tor Ready" : "Operational · 16 Free Feeds";
+        pill.innerHTML = `<span class="status-dot"></span><span>${esc(label)}</span>`;
       }
       const aiKpi = document.getElementById("kpi-ai");
       if (aiKpi && health.data.providers) aiKpi.textContent = health.data.providers.ai_llm_provider;
@@ -291,9 +360,11 @@
     document.getElementById("export-csv").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=csv`;
     document.getElementById("export-json").href = `/api/v1/scans/${encodeURIComponent(jobId)}/export?format=json`;
     const res = await apiJson(`/api/v1/scans/${encodeURIComponent(jobId)}`);
+    latestScanPayload = res.data;
     const job = res.data.job;
-    document.getElementById("scan-title").textContent = `Scan ${job.id} (${job.scan_type})`;
-    document.getElementById("scan-meta").textContent = `Target: ${job.target} · Status: ${job.status} · Risk: ${job.risk_score}/100`;
+    document.getElementById("scan-title").textContent = `${job.id} (${job.scan_type})`;
+    document.getElementById("scan-meta").textContent = `${job.target} · ${job.status} · risk ${job.risk_score}/100`;
+    updateRiskMeter(job.risk_score, job.severity);
     renderFindings(res.data.findings);
     renderAiAnalysis(job.ai_analysis);
   }
@@ -345,6 +416,8 @@
 
     // Serverless mode completes inline — render immediately without waiting on cross-container SSE
     if (job.status === "completed") {
+      latestScanPayload = res.data;
+      updateRiskMeter(job.risk_score, job.severity);
       appendSseLine("scan_completed", `Risk ${job.risk_score}/100 · Completed inline`);
       renderFindings(res.data.findings || []);
       renderAiAnalysis(job.ai_analysis);

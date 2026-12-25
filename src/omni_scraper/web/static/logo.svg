@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Omni-Scraper Logo">
+  <defs>
+    <linearGradient id="omni-bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#171717"/>
+      <stop offset="100%" stop-color="#050505"/>
+    </linearGradient>
+    <linearGradient id="omni-ring" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="55%" stop-color="#A1A1AA"/>
+      <stop offset="100%" stop-color="#22C55E"/>
+    </linearGradient>
+    <radialGradient id="omni-core" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4ADE80"/>
+      <stop offset="100%" stop-color="#16A34A"/>
+    </radialGradient>
+  </defs>
+  <!-- Obsidian precision tile -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#omni-bg)" stroke="#2E2E2E" stroke-width="1.5"/>
+  <!-- Hexagonal defensive shield perimeter -->
+  <path d="M32 10L50 18.5V34.5C50 45.2 42.2 52.3 32 55.5C21.8 52.3 14 45.2 14 34.5V18.5L32 10Z"
+        stroke="url(#omni-ring)" stroke-width="2" stroke-linejoin="round" fill="none"/>
+  <!-- Orbital OSINT radar sweep arcs -->
+  <path d="M21.5 28.5C23.5 23.2 28.9 20.4 34.4 21.4" stroke="#FAFAFA" stroke-width="1.6" stroke-linecap="round" opacity="0.9"/>
+  <path d="M42.5 35.5C40.5 40.8 35.1 43.6 29.6 42.6" stroke="#22C55E" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- Optical Omni-Eye aperture -->
+  <path d="M19.5 32C22.8 26.8 27.1 24.5 32 24.5C36.9 24.5 41.2 26.8 44.5 32C41.2 37.2 36.9 39.5 32 39.5C27.1 39.5 22.8 37.2 19.5 32Z"
+        stroke="#FFFFFF" stroke-width="1.75" stroke-linejoin="round" fill="#0A0A0A"/>
+  <!-- Precision crosshair ticks -->
+  <line x1="32" y1="15.5" x2="32" y2="19.5" stroke="#52525B" stroke-width="1.4" stroke-linecap="round"/>
+  <line x1="32" y1="44.5" x2="32" y2="48.5" stroke="#52525B" stroke-width="1.4" stroke-linecap="round"/>
+  <!-- Live signal pupil core -->
+  <circle cx="32" cy="32" r="4.2" fill="url(#omni-core)"/>
+  <circle cx="33.4" cy="30.6" r="1.15" fill="#FFFFFF"/>
+</svg>

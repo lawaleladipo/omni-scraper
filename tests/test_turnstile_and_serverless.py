@@ -97,3 +97,35 @@ def test_serverless_mode_completes_scan_inline_for_vercel(monkeypatch):
         assert data["job"]["risk_score"] >= 30
         assert len(data["findings"]) >= 1
         assert verify_turnstile_token is not None
+
+
+def test_vercel_asgi_path_restore_handles_root_api_static_and_query_params():
+    """Simulates Vercel rewriting / and /(.*) -> /api/index?__omni_path=..."""
+    from api.index import VercelPathRestoreASGI
+
+    wrapped = VercelPathRestoreASGI(create_app(db_path=":memory:"))
+    with TestClient(wrapped) as client:
+        # 1. Bare /api/index maps cleanly to home HTML (fixes 404 screenshot!)
+        bare = client.get("/api/index")
+        assert bare.status_code == 200
+        assert "Know what leaked before attackers do." in bare.text
+
+        # 2. Rewritten root /
+        root = client.get("/api/index?__omni_path=/")
+        assert root.status_code == 200
+        assert "Omni-Scraper" in root.text
+
+        # 3. Rewritten API route
+        health = client.get("/api/index?__omni_path=/api/health")
+        assert health.status_code == 200
+        assert health.json()["ok"] is True
+
+        # 4. Rewritten static SVG logo
+        logo = client.get("/api/index?__omni_path=/static/logo.svg")
+        assert logo.status_code == 200
+        assert "<svg" in logo.text
+
+        # 5. Rewritten API route preserving extra query params
+        scans = client.get("/api/index?__omni_path=/api/v1/scans&limit=5")
+        assert scans.status_code == 200
+        assert scans.json()["meta"]["limit"] == 5
